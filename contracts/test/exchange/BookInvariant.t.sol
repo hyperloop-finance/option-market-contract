@@ -133,6 +133,16 @@ contract ExchangeActions {
 }
 
 contract BookInvariantTest is BookFixture {
+    // Keep the same five totals in memory so the minimally optimized coverage
+    // compiler can instrument the entire invariant without skipping cases.
+    struct HolderTotals {
+        uint256 longs;
+        uint256 shorts;
+        uint256 redeemedLong;
+        uint256 redeemedShort;
+        uint256 payments;
+    }
+
     address[] private targets;
 
     function setUp() public override {
@@ -171,29 +181,25 @@ contract BookInvariantTest is BookFixture {
                 require(locked == 0);
                 continue;
             }
-            uint256 longs;
-            uint256 shorts;
-            uint256 redeemedLong;
-            uint256 redeemedShort;
-            uint256 payments;
+            HolderTotals memory totals;
             for (uint256 j; j < 4; ++j) {
                 (uint64 x, uint64 y, bool l, bool s) = v.position(actors[j]);
-                payments += uint256(v.longReceived(actors[j])) + uint256(v.shortReceived(actors[j]));
-                longs += x;
-                shorts += y;
-                if (l) redeemedLong += x;
-                if (s) redeemedShort += y;
+                totals.payments += uint256(v.longReceived(actors[j])) + uint256(v.shortReceived(actors[j]));
+                totals.longs += x;
+                totals.shorts += y;
+                if (l) totals.redeemedLong += x;
+                if (s) totals.redeemedShort += y;
                 require(book.reservedLong(id, actors[j]) == reserved[i][j] && x >= reserved[i][j]);
                 if (block.timestamp < expiry) require(book.available(id, actors[j]) == x - reserved[i][j]);
             }
-            require(longs == shorts && longs == v.totalLots());
-            require(v.redeemedLong() == redeemedLong && v.redeemedShort() == redeemedShort);
-            uint256 deposited = i == 1 ? longs * 100_000 : longs * 80_000_000;
+            require(totals.longs == totals.shorts && totals.longs == v.totalLots());
+            require(v.redeemedLong() == totals.redeemedLong && v.redeemedShort() == totals.redeemedShort);
+            uint256 deposited = i == 1 ? totals.longs * 100_000 : totals.longs * 80_000_000;
             uint256 buyerPool = v.longPool();
             require(buyerPool <= deposited);
-            uint256 due =
-                deposited - buyerPool * redeemedLong / longs - (deposited - buyerPool) * redeemedShort / shorts;
-            require(due + payments == deposited);
+            uint256 due = deposited - buyerPool * totals.redeemedLong / totals.longs - (deposited - buyerPool)
+                * totals.redeemedShort / totals.shorts;
+            require(due + totals.payments == deposited);
             require((i == 1 ? btc : cash).balanceOf(address(v)) == due && locked == due && v.outstanding() == due);
         }
     }

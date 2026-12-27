@@ -199,6 +199,24 @@ contract PilotBookTest is CappedFixture {
         );
     }
 
+    function testPendingUpgradeStopsEntryAndKeepsEscrowAndExistingClaimsAvailable() external {
+        OptionReserve funded = issue(false, 1);
+        uint256 bid = post(chris, request(Side.Bid, true, 1, 3000e6));
+        btcFeed.propose(address(0x1234));
+        require(controls.status() == PilotControls.Status.Unavailable && !book.executable(bid));
+        vm.expectRevert(IntakeClosed.selector);
+        post(dan, request(Side.Bid, true, 1, 3000e6));
+        vm.prank(chris);
+        book.cancel(one(bid));
+        require(book.escrowed() == 0 && cash.balanceOf(chris) == INITIAL);
+        mature();
+        book.finalize(key(false), NEXT);
+        btcFeed.set((uint80(3) << 64) + 77, 91_000e8, T + 200);
+        book.claim(key(false), bob, true);
+        book.claim(key(false), alice, false);
+        require(funded.outstanding() == 0 && funded.fixing() == 78_000_123456);
+    }
+
     function testPoolFeeAndCutoff() external {
         npm.setFee(3000);
         Request memory r = write(alice, true, 1, 2000e6);

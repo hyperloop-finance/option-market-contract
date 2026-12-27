@@ -4,6 +4,9 @@ pragma solidity 0.8.28;
 import {IFixing, IRounds} from "../interfaces/IFixing.sol";
 
 interface IFeed is IRounds {
+    // Supported by the four pinned Arbitrum proxies. This is an intake
+    // signal only. Proposal and confirmation can share a block.
+    function proposedAggregator() external view returns (address);
     function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80);
 }
 
@@ -102,6 +105,12 @@ contract PilotFixing is IFixing {
     /// @notice Reject stale prices, pre-recovery prices, and deviations over 1%.
     /// The latest BTC price is a trading indication only.
     function spot() public view returns (uint128) {
+        // Never commit more collateral during an announced transition.
+        // The active feeds remain authoritative for existing obligations.
+        if (
+            feed.proposedAggregator() != address(0) || sequencer.proposedAggregator() != address(0)
+                || usdcUsd.proposedAggregator() != address(0) || wbtcBtc.proposedAggregator() != address(0)
+        ) revert BadData();
         uint256 recovered = _currentStatus().started;
         uint256 btc = _read(feed, openingRound, 1 hours, recovered);
         uint256 cash = _read(usdcUsd, openingUsdc, 10 minutes, recovered);

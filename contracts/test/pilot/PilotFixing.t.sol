@@ -21,6 +21,11 @@ contract ReplayFeed {
     mapping(uint80 => Report) internal reports;
     uint8 public decimals = 8;
     uint80 public top;
+    address public proposedAggregator;
+
+    function propose(address next) external {
+        proposedAggregator = next;
+    }
 
     function setDecimals(uint8 d) external {
         decimals = d;
@@ -152,6 +157,36 @@ contract PilotFixingTest is PilotFeedFixture {
         btcFeed.set((uint80(3) << 64) + 2, 80_000e8, NOW);
         time.expectRevert(BadData.selector);
         fixing.spot();
+    }
+
+    function testPendingReplacementStopsEveryNewRiskCheckWithoutChangingFixing() external {
+        ReplayFeed[4] memory feeds_ = [btcFeed, usdFeed, wrappedFeed, seq];
+        for (uint256 i; i < feeds_.length; i++) {
+            feeds_[i].propose(address(0x123));
+            time.expectRevert(BadData.selector);
+            fixing.spot();
+            feeds_[i].propose(address(0));
+            require(fixing.spot() == 80_000e6);
+        }
+        btcFeed.propose(address(0x456));
+        seq.propose(address(0x789));
+        mature();
+        (uint80 round, uint128 price) = fixing.locate(T);
+        require(round == NEXT && price == 78_000_123456);
+    }
+
+    function testNoFirstRecordingAfterBtcProxyTransitionEvenWithOldReports() external {
+        mature();
+        require(fixing.priceAt(T, NEXT) == 78_000_123456);
+        uint80 replacement = (uint80(3) << 64) + 11;
+        btcFeed.set(replacement - 1, 81_000e8, T - 1);
+        btcFeed.set(replacement, 85_000e8, T + 1);
+        time.expectRevert(BadData.selector);
+        fixing.priceAt(T, NEXT);
+        time.expectRevert(BadData.selector);
+        fixing.priceAt(T, replacement);
+        time.expectRevert(BadData.selector);
+        fixing.locate(T);
     }
 
     function testNoEarlyFinalizationOrMissingNeighbor() external {

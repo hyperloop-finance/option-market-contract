@@ -1,4 +1,4 @@
-"""Run local acceptance checks and optionally the two-block Arbitrum replay.
+"""Run local acceptance checks and optionally the Arbitrum lifecycle and feed transitions.
 
 Run from contracts/ after integration/uniswap.py has verified the upstream bytecode.
 No deploy entry point, keystore, signer, transaction submission or mainnet enable switch.
@@ -21,8 +21,34 @@ BASE = (
     (536759517, "0x55598e333c4b3fd122137c5b0a8ed24944a1dc7aa1aa792c9a9d8eb469a21006"),
     (537059517, "0x26aabcd1ad2e2b6ce6eba82b964f5af6bf2178bf1465a138b2bc46a457a3f459"),
 )
+TRANSITIONS = (
+    (452912770, "0x1c594d26b6d81e1803df94210874faa65987df54c7f0a8fce39f0b2d59a710a5"),
+    (453044904, "0xfdc7742e5ad5848c570a5997e24b5ce91adabdafe3453b362f8eddea5d2ff652"),
+    (453044905, "0xc0c175648c5dda2fe68b326049ddb37efc188c5245b8fe54ea41f2b7c1e22726"),
+    (453157231, "0x36aeeba07a21ba9f5cea2b5669cdb7358c9e16ea3b59db27d04e5578a9862b4b"),
+    (453157232, "0xcfe56b342a4657475ecb791c38ee295ada8636014f1ff1c1f4eca7ea5f89c83c"),
+    (453161770, "0xcdaea483ed8ce8a53a6eb8fcb965a3f5250851b024cf0bbe984e353f7ff98a58"),
+    (453161771, "0xa60fa81d2baf94b540c209d7faa567cd665e2b1e3178309a1cd0c03162f3a78e"),
+    (501430018, "0xd2319a628757d5b6342edc17468df741152dddcb44daef23d722f3a526f2621e"),
+    (501430019, "0x39acb20a2913675f795c008068831cbd36f18e35baf83d5b68ed772b9ff7c431"),
+    (501900019, "0xdbcd5841f0d0a83d1ea8721cf1bb4bb9ba95b8cc3cb4c88e7a3c1003390b4aed"),
+)
 FORK_CASES = ["testPinnedAssetsAndSwaps", "testExactSizingAsInClient", "testOpenFillBothWingsStopRefundFixAndRedeem"]
+FORK_CASES.extend([
+    "testUnprivilegedRecordingAtEarliestConfirmedBlockProtectsBothHolders",
+    "testBtcUpgradeAfterRecordingPreservesHolderClaims",
+    "testBtcUpgradeBeforeFirstRecordingKeepsPrincipalLocked",
+    "testCashUpgradeWithoutAdvanceSignalAllowsRefundAndBtcSettlement",
+])
 CHECKS = [
+    "testPendingReplacementStopsEveryNewRiskCheckWithoutChangingFixing",
+    "testNoFirstRecordingAfterBtcProxyTransitionEvenWithOldReports",
+    "testPendingUpgradeStopsEntryAndKeepsEscrowAndExistingClaimsAvailable",
+    "testFullTenSeriesTermUsesOnePriceAndBothCapsClear",
+    "testNoPremiumCreditedWhenMockTransferDeliversNothing",
+    "testMalformedRequestOrBatchLeavesPremiumAndInventoryAlone",
+    "testBalanceDeficitDefersAllocationAndClaimWithoutLosingRights",
+    "testWrongCollectionAmountRestoresTheOpenQuoteAndOwnerLiquidity",
     "testBothAssetsCappedAcrossStrikesAndResaleStillWorks",
     "testCapacityDistinguishesIssuanceFromTransfer",
     "testMultiFillRollsBackFirstTransferAndLiquidityIfSecondExceedsCap",
@@ -35,10 +61,10 @@ CHECKS = [
 ]
 
 
-def snapshot_headers(chain, headers):
-    if int(chain, 16) != 42161 or len(headers) != len(BASE):
+def snapshot_headers(chain, headers, pins=BASE):
+    if int(chain, 16) != 42161 or len(headers) != len(pins):
         raise ValueError("Wrong chain or incomplete headers")
-    for (number, digest), data in zip(BASE, headers):
+    for (number, digest), data in zip(pins, headers):
         if int(data["number"], 16) != number or data["hash"] != digest:
             raise ValueError("Mismatched Arbitrum snapshot")
 
@@ -66,7 +92,8 @@ def archive_check():
             return item["result"]
         finally:
             conn.close()
-    snapshot_headers(read("eth_chainId", []), [read("eth_getBlockByNumber", [hex(n), False]) for n, _ in BASE])
+    pins = BASE + TRANSITIONS
+    snapshot_headers(read("eth_chainId", []), [read("eth_getBlockByNumber", [hex(n), False]) for n, _ in pins], pins)
 
 
 def ensure_sizes(runtime, init, args):
@@ -127,6 +154,31 @@ def payments(trace):
     return evidence
 
 
+def keeper_window(trace):
+    clean = re.sub(r" \[[0-9.e+\-]+]", "", trace)
+    matches = re.findall(r"emit KeeperWindow\(lastRejected: (\d+), firstAccepted: (\d+), round: (\d+), buyer: (\d+), writer: (\d+)\)", clean)
+    if matches != [("453044904", "453044905", "18446744073710367183", "303233", "74696767")]:
+        raise ValueError("Unproven confirmation boundary or incorrect holder payments")
+    return dict(lastRejected=453044904, firstAccepted=453044905, round="18446744073710367183",
+                buyer=303233, writer=74696767)
+
+
+def phase_outcomes(trace):
+    clean = re.sub(r" \[[0-9.e+\-]+]", "", trace)
+    matches = re.findall(r"emit PhaseOutcome\(expiry: (\d+), recorded: (true|false), round: (\d+), price: (\d+), unpaid: (\d+)\)", clean)
+    expected = [
+        ("1776326400", "true", "18446744073710367183", "74696767260", "0"),
+        ("1776326400", "false", "18446744073710367183", "74696767260", "75000000"),
+        ("1788508800", "true", "36893488147419172234", "80678832360", "0"),
+    ]
+    if sorted(matches) != sorted(expected):
+        raise ValueError("Missing phase transition, incorrect observation or unverified unpaid amount")
+    # A valid historical hint before migration is not a recorded observation.
+    return [dict(expiry=int(t), recorded=ok == "true", hint=rid,
+                 priceBeforeSwitchOrAtFixing=int(p), remainingUSDCAtoms=int(due))
+            for t, ok, rid, p, due in expected]
+
+
 def command(*args, profile="default", intensive=False):
     env = dict(os.environ, FOUNDRY_PROFILE=profile, NO_COLOR="1")
     if intensive:
@@ -164,7 +216,7 @@ def main():
     command("forge", "fmt", "--check")
     command("forge", "fmt", "--check", "fork", "integration")
     result = command("forge", "test", "-vv", "--fuzz-seed", "0x958514", intensive=args.deep)
-    report["localCases"] = ensure_results(result, CHECKS, 72)
+    report["localCases"] = ensure_results(result, CHECKS, 89)
     if args.deep:
         matches = re.findall(r"\[PASS\] (invariant\w+)\(\) \(runs: 1024, calls: 131072, reverts: 0\)", result)
         if not {case for case in CHECKS if case.startswith("invariant")}.issubset(matches):
@@ -174,6 +226,7 @@ def main():
     command("bash", "script/abi.sh", "--check")
     command("python3", "-B", "script/test_chainlink.py")
     command("python3", "-B", "script/test_pilot.py")
+    command("python3", "-B", "script/test_review_bundle.py")
     for label in ("upstream", "arbitrum"):
         inventory = command("forge", "test", "--list", profile=label)
         if label == "arbitrum" and (set(re.findall(r"^    (test\w+)", inventory, re.M)) != set(FORK_CASES)
@@ -183,13 +236,16 @@ def main():
     report["upstreamCases"] = ensure_results(tests, ["testBookBaseFirst", "testBookQuoteFirst",
                                                     "testQuoteIsToken0", "testQuoteIsToken1"], 4)
     if args.fork:
-        print("Verifying both historical blocks and replaying with a local EVM", flush=True)
+        print("Checking pinned lifecycle and proxy transition blocks in a local EVM", flush=True)
         archive_check()
         trace = command("forge", "test", "--fork-url", "pilot_archive", "--fork-block-number", str(BASE[0][0]),
                         "--threads", "1", "-vvvv", profile="arbitrum")
         archive_check()
         report["forkCases"] = ensure_results(trace, FORK_CASES, len(FORK_CASES))
         report["payments"] = payments(trace)
+        report["phaseOutcomes"] = phase_outcomes(trace)
+        report["keeperWindow"] = keeper_window(trace)
+        report["transitionBlocks"] = [dict(number=n, hash=h) for n, h in TRANSITIONS]
         report["blocks"] = [dict(number=n, hash=h) for n, h in BASE]
     if identity() != (commit, dirty):
         raise ValueError("Checkout changed during verification")

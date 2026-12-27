@@ -2,7 +2,7 @@
 
 **BTC / USDC European options funded by single-sided Uniswap v3 positions. Test assets only.**
 
-This branch also contains an [Arbitrum One fork rehearsal](contracts/PILOT.md) for a capped WBTC / native USDC term. It has no live market address. The rehearsal cannot authorize a release. Keep the testnet host on its recorded source revisions.
+This branch also contains an [Arbitrum One fork rehearsal](contracts/PILOT.md) for a capped WBTC / native USDC term. It has no live market address. See the [audit brief and open questions](contracts/AUDIT.md). The rehearsal cannot authorize a release. Keep the testnet host on its recorded source revisions.
 
 [Read the research paper (PDF)](whitepaper/Hyperloop%20-%20Term%20Liquidity%20Options%20-%20Research%20v1.pdf) · [Awakening contracts](https://github.com/hyperloop-finance/awakening-contracts) · [Hyperloop Finance](https://www.hyperloop-fi.xyz/)
 

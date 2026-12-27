@@ -31,15 +31,39 @@ The [pinned dependencies](src/pilot/ArbitrumOne.sol) are the canonical [Uniswap 
 
 The economic convention is one WBTC per BTC and one USDC per USD. It is an assumption. BTC/USD alone fixes both wings. WBTC/BTC and USDC/USD can block new trades outside a ±1% band. They cannot change the payout on an existing option. Holders bear basis, bridge, issuer, freeze and depeg risk through expiry.
 
-Intake requires an initialized, up sequencer past a one-hour grace period. BTC/USD, USDC/USD and WBTC/BTC must post after recovery, respectively within one hour, ten minutes and 26 hours of the execution block. Stale or malformed reports and unexpected phases close intake. The relatively slow wrapper feed can keep intake disabled well after recovery. These intervals are pilot policy choices.
+Intake requires an initialized, up sequencer past a one-hour grace period. BTC/USD, USDC/USD and WBTC/BTC must post after recovery, respectively within one hour, ten minutes and 26 hours of the execution block. Stale or malformed reports, a pending replacement or an unexpected phase close intake. The relatively slow wrapper feed can keep intake disabled well after recovery. These intervals are pilot policy choices.
 
 [Fixing](src/pilot/PilotFixing.sol) checks two positive [historical reports](https://docs.chain.link/data-feeds/historical-data) in the opening phase. Their update times must satisfy `previous < expiry <= selected` with at most one hour on each side. Divide the selected 8-decimal answer by 100, rounding down. The first recording waits an hour after that report. It requires the current sequencer to be up and past grace and also checks historical uptime through the report. A later outage can delay recording but cannot replace the price at expiry. A first successful recording fixes all strikes and sides. Cached settlement and individual payments do not depend on further oracle calls.
 
-**Unresolved liveness risk.** Missing observations, disputed history, a feed phase change before first recording, or a sequencer interruption around expiry can prevent settlement indefinitely. No one may substitute a current quote, a zero or a discretionary price. A confirmation delay cannot prove that every L1 message has reached L2. Before accepting funds, evaluate the outage and dispute policy with an independent reviewer and disclose any resulting hold to both sides. Any alternative rule must be agreed and encoded before opening the term.
+**Unresolved liveness risk.** Missing observations, disputed history, a BTC/USD or sequencer phase change before first recording, or a sequencer interruption around expiry can prevent settlement indefinitely. No one may substitute a current quote, a zero or a discretionary price. A confirmation delay cannot prove that every L1 message has reached L2. Before accepting funds, evaluate the outage and dispute policy with an independent reviewer and disclose any resulting hold to both sides. Any alternative rule must be agreed and encoded before opening the term.
+
+## Proxy migrations and the recording deadline
+
+[Review scope and outstanding decisions](AUDIT.md) lists residual risks, accounting identities and acceptance evidence.
+
+The four pinned proxies expose [proposedAggregator](https://github.com/smartcontractkit/chainlink/blob/contracts-v1.0.0/contracts/src/v0.6/AggregatorProxy.sol). The intake check refuses a nonzero proposal or an unreadable response. This early warning is best effort. A proposal and its activation can be included together. A pending proposal alone never invalidates a confirmed bracket, blocks a refund or interrupts a payout.
+
+The [transition replay](fork/ProxyPhase.t.sol) tests this distinction with actual proxy state. All trades use synthetic funds, a new Uniswap NFT and the smaller test ceilings of 1,000 USDC of put reserves, 0.01 WBTC of covered calls, 100 USDC of bid escrow and two lots per order. These are replay fixtures. There was no live Hyperloop market at these historical blocks.
+
+| Historical case | What must happen |
+| --- | --- |
+| Ordinary account at the confirmation boundary | On April 16 the 08:00:33 UTC report becomes eligible at 09:00:33 UTC. Height 453044904 is one second too early. At 453044905 a bystander records the price and releases an expired bid to its original maker. After migration the buyer can receive 0.303233 USDC and the writer 74.696767 USDC. |
+| BTC/USD phase 1 on April 16, 2026, after the 08:00 UTC expiry | The first post-expiry reporting time is 08:00:33. The $75,000 put fixes at $74,696.767260 if recorded at height 453161770. At the next height phase 2 is active. Both claimants must still be paid from the cached price. |
+| Same synthetic trade, first attempt one block later | Historical round `18446744073710367183` still exists. Recording it after the switch fails the active phase check. The 75 USDC reserve must remain unallocated, with neither holder paid. The receipt explicitly reports that unpaid balance. |
+| USDC/USD phase 2 at 501430018 and phase 3 at 501430019 | Both blocks have timestamp September 3, 2026 at 20:09:01 UTC. The earlier state has no pending proposal. The book must stop new submissions and return the unfilled 2 USDC bid upon cancellation. The funded put still fixes at $80,678.832360 for September 4 at 08:00 UTC. |
+
+An April BTC proposal is first visible at the sampled boundary 453157231–453157232. The active address changes at 453161771, only 18 minutes 57 seconds after the proposal appeared. A warning-only system cannot ensure liveness. RPC readers must pin the full [Arbitrum block](https://docs.arbitrum.io/arbitrum-essentials/arbitrum-vs-ethereum/block-numbers-and-time). Its L2 height can differ from the Solidity block number. A timestamp cannot disambiguate the two September blocks.
+
+### Operator response
+
+1. Before any funded term, review phase announcements, read all four proposal fields and check the active phase IDs on independent RPCs. Recheck the peg, age and uptime guards. Do not open with a pending replacement.
+2. While positions remain open, distinguish the last active round from data already published by a future aggregator. When intake closes, leave individual cancellations and permissionless expiry refunds accessible. No refund of principal can be inferred from a cancelled bid.
+3. At expiry, locate the earliest qualifying report and wait the full confirmation interval. Once eligible, any participant can call `finalize` for a funded series. Verify the receipt and `observation(expiry)` on-chain before relying on cached settlement for other series. A price shown by a reader is insufficient.
+4. A BTC/USD or sequencer phase change before first recording can leave even an otherwise valid historical observation unusable. Keep the market closed and disclose outstanding amounts. A manual price, a late replacement observation, zero or an unreviewed override must never be substituted. The risk remains a release blocker until addressed in a rule agreed before opening.
 
 ## Reproduce
 
-Use Solidity 0.8.28 and Foundry 1.7.1 under `contracts/`. The upstream loader verifies pinned archive digests. The archive endpoint needs state for both historical heights. Supply it through the environment, without committing credentials. No deployment key is needed.
+Use Solidity 0.8.28 and Foundry 1.7.1 under `contracts/`. The upstream loader verifies pinned archive digests. The archive endpoint needs state for the two lifecycle heights and ten transition heights in `script/pilot_check.py`. Supply it through the environment, without committing credentials. No deployment key is needed.
 
 ```sh
 python3 -B integration/uniswap.py
@@ -48,7 +72,7 @@ python3 -B script/pilot_check.py
 python3 -B script/pilot_check.py --fork --deep
 ```
 
-The local run covers formatting, the original and candidate ABIs, the exchange and oracle suites, size including constructor arguments, the four upstream integrations and the offline report tests. The deep profile runs 20,000 cases per fuzz property and 1,024 sequences of 128 operations per invariant. The fork profile additionally validates both headers before and after running the fork cases. A missing case, changed header, skipped test, failed receipt or unbalanced payout fails the run. Reports under `.local/` carry the Git revision, dirty state, build template digests and test counts. A creation template digest is not a deployed runtime hash. Use a clean, exact revision for review.
+The local run covers formatting, the original and candidate ABIs, the exchange and oracle suites, size including constructor arguments, the four upstream integrations and the offline report tests. The deep profile runs 20,000 cases per fuzz property and 1,024 sequences of 128 operations per invariant. The fork profile additionally validates all twelve L2 heights and hashes before and after running the fork cases. A missing case, changed header, skipped test, failed receipt or unbalanced payout fails the run. Reports under `.local/` carry the Git revision, dirty state, build template digests and test counts. A creation template digest is not a deployed runtime hash. Use a clean, exact revision for review.
 
 | Snapshot | Height | Hash |
 | --- | ---: | --- |
@@ -73,7 +97,8 @@ The working method adapts the experiment and memory approach of [Google Research
 | An Arbitrum Sepolia wallet rejected approval before execution when the fee cap lagged the block | Refresh EIP-1559 fees per signature and require manual retry | Private wallet tests and browser fee rejection on both public testnets |
 | The current sequencer could be healthy after a historical interruption | Verify the historical interval and the current recovery grace | `testRecoveredNowButDownAtExpiryMustFail` and `testSubsequentOutageDoesNotRewriteMaturity` |
 | A listed quantity can exceed remaining reserve room | Return alternative sources separately and recheck each fill | `testCapacityDistinguishesIssuanceFromTransfer` and the multi-fill rollback case |
-| A header read can succeed while the RPC has pruned contract state | Require actual swaps, issuance and claims | Three archive tests and receipt checks in `pilot_check.py` |
+| A header read can succeed while the RPC has pruned contract state | Require actual swaps, issuance and claims | Seven archive tests and receipt checks in `pilot_check.py` |
+| The new aggregator may already be publishing before the proxy switch | Read the active phase at the target height and stop new risk during announced replacements | Three April recording paths, one September refund path and dual archive window comparisons |
 | A shared test import pulled file-dependent cases into the archive profile | Separate the shared manager interface and check test discovery | The local suite checks both profile inventories |
 
 A passing run is evidence for review. A funded release still needs the final economic terms, a verified stop authority, independent contract and oracle review, an agreed response to lost fixing data, working keeper and refund procedures, and an explicit deployment decision. Record exact implementation pins, public addresses and verified release hashes separately. Never repoint either testnet or migrate its user assets.
