@@ -35,6 +35,11 @@ contract MockPositions {
     TestCoin public immutable quote;
     uint256 public count;
     int24 public tick;
+    uint24 public fee = 3000;
+
+    function setFee(uint24 value) external {
+        fee = value;
+    }
     bool public shortfall;
     bool public checkGuard;
     mapping(uint256 => LP) public nft;
@@ -113,7 +118,7 @@ contract MockPositions {
             address(0),
             x,
             y,
-            3000,
+            fee,
             left ? int24(60) : int24(-120),
             left ? int24(120) : int24(-60),
             p.liquidity,

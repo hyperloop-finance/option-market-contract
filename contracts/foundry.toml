@@ -16,3 +16,9 @@ fs_permissions = [{access = "read", path = "cache/upstream"}]
 runs = 64
 depth = 40
 fail_on_revert = true
+
+[profile.arbitrum]
+test = "fork"
+
+[rpc_endpoints]
+pilot_archive = "${ARB_ARCHIVE_RPC}"

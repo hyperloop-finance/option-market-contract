@@ -52,11 +52,14 @@ abstract contract V3Source {
         (, int24 tick,,,,,) = IPool(pool).slot0();
         inv.first = a == (isCall ? underlying : cash);
         inv.single = inv.first ? tick < lower : tick >= upper;
-        inv.approved =
-            manager.getApproved(tokenId) == address(this) || manager.isApprovedForAll(inv.owner, address(this));
+        inv.approved = _approved(tokenId, inv.owner, fee);
         inv.liquidity = liquidity;
         inv.owed = inv.first ? x : y;
         inv.otherOwed = inv.first ? y : x;
+    }
+
+    function _approved(uint256 tokenId, address owner, uint24) internal view virtual returns (bool) {
+        return manager.getApproved(tokenId) == address(this) || manager.isApprovedForAll(owner, address(this));
     }
 
     function _source(Request memory r, address owner, uint32 lots) internal view returns (Inventory memory inv) {

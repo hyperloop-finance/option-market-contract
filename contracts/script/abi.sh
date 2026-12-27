@@ -5,7 +5,7 @@ case "${1:-}" in
   --check|--write) ;;
   *) echo "Use --check or --write" >&2; exit 2 ;;
 esac
-for contract in TermMarket SeriesVault TermSettlement RoundFixing LoanCoverageLens OptionBook OptionLens OptionReserve ClearingHouse ChainlinkFixing CCIPFixing TestnetIndex ScenarioMaker; do
+for contract in TermMarket SeriesVault TermSettlement RoundFixing LoanCoverageLens OptionBook OptionLens OptionReserve ClearingHouse ChainlinkFixing CCIPFixing TestnetIndex ScenarioMaker ArbitrumPilotBook PilotFixing PilotControls PilotLens; do
   path="abi/$contract.json"
   if [[ "$1" == --check ]]; then
     forge inspect "$contract" abi --json | cmp - "$path"

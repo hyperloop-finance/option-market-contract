@@ -19,3 +19,4 @@ jobs:
       - run: bash script/abi.sh --check
       - run: python3 -B script/test_chainlink.py
       - run: python3 integration/uniswap.py
+      - run: python3 -B script/pilot_check.py

@@ -156,11 +156,22 @@ contract OptionBook is V3Source {
         return _submit(request, makers, policy);
     }
 
+    // Optional admission rules run only on trade entry. They cannot intercept
+    // cancellation, settlement or payouts. The base book has no restrictions here.
+    function _admit(Series memory, uint32, uint64) internal view virtual {}
+    function _checkBid(uint128) internal view virtual {}
+    function _checkIssue(Series memory, uint32) internal view virtual {}
+
+    function _listed(Request storage) internal view virtual returns (bool) {
+        return true;
+    }
+
     function _submit(Request memory r, uint256[] calldata makers, Policy policy)
         private
         returns (uint256 posted, uint32 filled)
     {
         if (makers.length > MAX_BATCH) revert InvalidTerms();
+        _admit(r.series, r.lots, r.price);
         _validate(r);
         _register(r.series);
         uint32 rest = r.lots;
@@ -198,6 +209,7 @@ contract OptionBook is V3Source {
         orders[id] = LimitOrder(msg.sender, r, rest, uint64(block.timestamp), false);
         if (r.side == Side.Bid) {
             uint128 amount = OptionMath.cash(r.price, rest);
+            _checkBid(amount);
             escrowed += amount;
             ExactTransfer.move(quote, msg.sender, address(this), amount);
         } else if (r.side == Side.Write) {
@@ -227,6 +239,7 @@ contract OptionBook is V3Source {
         LimitOrder storage o = orders[id];
         if (!_live(o)) return false;
         Request storage r = o.request;
+        if (!_listed(r)) return false;
         if (r.side != Side.Write) return true;
         try this.inspect(r.tokenId, r.series.isCall) returns (Inventory memory inv) {
             return inv.owner == o.maker && inv.approved && inv.single
@@ -251,6 +264,7 @@ contract OptionBook is V3Source {
         LimitOrder storage b = orders[second];
         if (first >= second || !_live(a) || !_live(b) || !_matches(a, b.request, b.maker)) revert NotFillable();
         uint32 qty = a.remaining < b.remaining ? a.remaining : b.remaining;
+        _admit(a.request.series, qty, a.request.price);
         bool buy = b.request.side == Side.Bid;
         _consume(a, qty);
         _consume(b, qty);
@@ -284,6 +298,7 @@ contract OptionBook is V3Source {
         if (resale) {
             clearing.resale(key, seller, buyer, qty);
         } else {
+            _checkIssue(ask.series, qty);
             (OptionReserve v, uint256 prior) = clearing.prepare(ask.series);
             _withdraw(ask, seller, qty, address(v));
             clearing.credit(ask.series, buyer, seller, qty, prior);

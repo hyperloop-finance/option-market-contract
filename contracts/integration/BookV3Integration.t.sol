@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.28;
 
-import {V3Manager, TestRunner} from "./UniswapIntegration.t.sol";
+import {V3Manager} from "../test/V3Manager.sol";
+import {TestRunner} from "./UniswapIntegration.t.sol";
 import {TestCoin, TestFixing} from "../test/Fixtures.sol";
 import {IToken} from "../src/interfaces/IToken.sol";
 import {IPositionManager} from "../src/interfaces/IUniswapV3.sol";
