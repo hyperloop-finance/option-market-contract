@@ -8,6 +8,8 @@
 
 The [exchange guide](contracts/EXCHANGE.md) describes the two-sided book, partial fills, escrow, transferable long exposure and expiry claims. A TLO put removes strike × size in USDC from the LP at issuance. A covered call removes the full underlying quantity in BTC. Premium is always paid in USDC. Each series has its own reserve. [Chainlink BTC/USD](contracts/CHAINLINK.md) determines settlement on the new testnet books. Premiums come from the order book. The local Anvil simulation and earlier releases remain separate.
 
+[Uniswap V3 LPs](https://app.hyperloop-fi.xyz/option/liquidity) shows the test pool, NFT ranges and option capacity. Compare a maker’s live put and covered call, or connect to inspect your own liquidity. Pool price determines the LP’s token mix. The Chainlink fixing determines the option payout. Use [Portfolio](https://app.hyperloop-fi.xyz/option/portfolio) for positions, orders, fills, reserve allocations and claims. The [Faucet](https://app.hyperloop-fi.xyz/option/faucet) distributes test tokens on the selected network. Test ETH is required for gas.
+
 ## Chainlink testnets · 2026-12-26
 
 The contracts were built from [b17b32b](https://github.com/hyperloop-finance/option-market-contract/commit/b17b32be7b41f8aa2cf2f9ad151071029d942efe). Open the [hosted trading desk](https://app.hyperloop-fi.xyz/option) or choose a network below. Use test assets only.
@@ -79,16 +81,16 @@ The market deploys a shared settlement contract and creates an immutable vault f
 | Local directory | Repository | Verified revision |
 | --- | --- | --- |
 | [`contracts/`](contracts/) | Public · this repository | [Same revision as this checkout](contracts/README.md) |
-| `backend/` | Private | [`420e0074f4a347b666d011fcf509b8f69e190cbd`](https://github.com/hyperloop-finance/option-market-backend/commit/420e0074f4a347b666d011fcf509b8f69e190cbd) |
-| `frontend/` | Private | [`6c59e23fbba56cb34d5b2d48c1a03bc04abba277`](https://github.com/hyperloop-finance/option-market-frontend/commit/6c59e23fbba56cb34d5b2d48c1a03bc04abba277) |
+| `backend/` | Private | [`3ac203c2b85842235a852bd9d533c0a7c391f7b3`](https://github.com/hyperloop-finance/option-market-backend/commit/3ac203c2b85842235a852bd9d533c0a7c391f7b3) |
+| `frontend/` | Private | [`d2ab3893a0ed1a9643fae0c95e68988fe2b74b76`](https://github.com/hyperloop-finance/option-market-frontend/commit/d2ab3893a0ed1a9643fae0c95e68988fe2b74b76) |
 
 The frontend and backend are independent private checkouts. This repository includes the contracts and research. Access to both private repositories is required for the full app. From a fresh clone of this repository with Foundry 1.7.1, Java 21, Node 22+, pnpm 9.14.4, npm, curl and Python 3 installed, run the following commands.
 
 ```sh
 git clone https://github.com/hyperloop-finance/option-market-backend.git backend
-git -C backend checkout --detach 420e0074f4a347b666d011fcf509b8f69e190cbd
+git -C backend checkout --detach 3ac203c2b85842235a852bd9d533c0a7c391f7b3
 git clone https://github.com/hyperloop-finance/option-market-frontend.git frontend
-git -C frontend checkout --detach 6c59e23fbba56cb34d5b2d48c1a03bc04abba277
+git -C frontend checkout --detach d2ab3893a0ed1a9643fae0c95e68988fe2b74b76
 ./backend/ops/local.sh
 ```
 
