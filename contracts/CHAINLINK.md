@@ -1,5 +1,19 @@
 # BTC / USD testnet settlement
 
+## Bounded exit worker
+
+Run from `contracts/` on Arbitrum Sepolia or Robinhood Testnet. The default is read-only. Each snapshot pins a block, checks the deployed bytecode and accounts for all resting premium and every funded series separately. One faulty price never determines a refund. Repeating a completed sweep finds no remaining work.
+
+```sh
+python3 -B script/keeper.py --chain 421614 --action report
+python3 -B script/keeper.py --chain 421614 --action expire --confirm-demo-only
+python3 -B script/keeper.py --chain 421614 --action settle
+```
+
+An operator can add `--broadcast` to a reviewed expire or settle run from the clean published revision with the existing encrypted test operator. `--limit` bounds transactions per invocation. `expire` batches up to 16 dead orders and checks every cancellation event against its original owner, unfilled size and refund. The demo-only filter selects the initial test maker. The separate `retire-maker` mode requires that filter and can retire only that maker's live demo quotes. A cancelled bid returns only unused premium.
+
+The settlement path uses a cached observation first. Otherwise the local proxy or a verified CCIP delivery must supply a historical observation. Missing data fails closed and requires operator review. No command supplies a discretionary price, changes a payee or accepts a production network. An unresolved receipt must be reconciled before reuse. The worker pays individual holders from funded reserves and checks outstanding amounts and both redemption counters. Keep the transaction journal outside Git.
+
 This is a separate release of the European OptionBook. Previous books keep their original oracles, approvals, orders and claim rights. The test assets have no monetary value. A test USDC is defined as one USD for the contract. There is no USDC redemption or stablecoin depeg adjustment.
 
 ## Sources and trust boundaries

@@ -18,4 +18,5 @@ jobs:
       - run: forge test -vv
       - run: bash script/abi.sh --check
       - run: python3 -B script/test_chainlink.py
+      - run: python3 -B script/test_keeper.py
       - run: python3 integration/uniswap.py

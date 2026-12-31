@@ -50,6 +50,13 @@ def digest(address):
     return hashlib.sha256(bytes.fromhex(code[2:])).hexdigest()
 
 
+def operator_gas(suggestion, base):
+    require(suggestion > 0 and base > 0, "No testnet fee estimate")
+    ceiling = max(suggestion * 12 // 10, base * 2)
+    require(ceiling <= 100_000_000, "Testnet fee ceiling exceeded")
+    return ceiling
+
+
 def send(label, to, data, value=0):
     require(0 <= value <= 500_000_000_000_000 and (not value or to), "Native test fee cap exceeded")
     if label not in hashes:
@@ -59,12 +66,14 @@ def send(label, to, data, value=0):
         if to:
             tx["to"] = to
         limit = int(rpc("eth_estimateGas", tx), 16) * 13 // 10 + 50000
-        price = int(rpc("eth_gasPrice"), 16) * 12 // 10
+        head = rpc("eth_getBlockByNumber", "latest", False)
+        require(-10 <= time.time() - int(head["timestamp"], 16) < 45, "Stale fee observation")
+        price = operator_gas(int(rpc("eth_gasPrice"), 16), int(head["baseFeePerGas"], 16))
         require(price <= 100_000_000 and limit < 16_000_000, "Fee cap exceeded")
         require(int(rpc("eth_getBalance", SIGNER, "latest"), 16) >= limit*price + value, "Need test ETH")
         nonce = rpc("eth_getTransactionCount", SIGNER, "pending")
         target = [to, data] if to else ["--create", data]
-        raw = run("cast", "mktx", "--rpc-url", url, "--chain", str(chain), "--legacy",
+        raw = run("cast", "mktx", "--rpc-url", url, "--chain", str(chain), "--priority-gas-price", "0",
                   "--nonce", str(int(nonce, 16)), "--gas-limit", str(limit),
                   "--gas-price", str(price), "--value", str(value), *wallet, *target)
         hashes[label] = run("cast", "keccak", raw)
