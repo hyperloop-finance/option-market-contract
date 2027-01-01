@@ -51,3 +51,17 @@ FOUNDRY_FUZZ_RUNS=15000 FOUNDRY_INVARIANT_RUNS=768 FOUNDRY_INVARIANT_DEPTH=128 f
 The integration suite uses upstream v3 bytecode in both token orderings. For a local preview on a fork, run `python3 -B integration/exchange_fork.py --preview --chain 421614` or use 46630. Omit `--preview` to exercise a recorded release with active seeded quotes. These checks send transactions only to the disposable local Anvil process.
 
 The release operator builds a clean checkout matching remote main, then runs `python3 -B script/exchange.py --broadcast CHAIN_ID` with the encrypted test keystore and password file configured outside Git. It verifies the existing V1 dependencies and writes a per-chain transaction journal in `.local/`. Reconcile any pending receipt before retrying in the same checkout. Publish only the resulting non-secret manifest at `deployments/v2/CHAIN_ID.json`. Preserve the deployed source SHA even after publishing the manifest.
+
+
+## Testnet RFQs
+
+[QuoteMaker](src/testnet/QuoteMaker.sol) creates a directed order on the existing book. The signed terms commit to chain, maker, book, series, bid, ask, maximum lots, spot, observation round and time, issue time and deadline. The signature cannot set a settlement price or authorize a wallet transfer. On Arbitrum Sepolia the current round must still match. On Robinhood Testnet the signed indication references the Arbitrum observation, while the settlement adapter requires the delivered CCIP report.
+
+1. A request reserves between 1 and 10 lots. The maker creates a single-sided V3 position for an ask or escrows faucet premium for a bid. No user approval is needed to reserve. Test gas is required.
+2. Only the requester can take the new order. The client reviews the exact order ID, side, expiry, remaining quantity, premium and collateral before a separate fill-or-kill transaction. A writer authorizes the original book on the selected NFT. A resale uses existing long lots.
+3. The requester can release an unused reservation. Anyone can return expired orders to their original makers. New requests sweep expired slots. There are 16 slots, one active reservation per requester and a maximum of 100 gross lots per series across both sides and pending orders.
+4. Quoted terms must expire at 08:00 UTC within 45 days. The reservation deadline is at most 120 seconds from issuance and 900 seconds from the reference timestamp. Model prices, marks and signature availability have no role in expiry payouts.
+
+The demo maker does not provide guaranteed fills or real capital. Its key has no wallet custody or oracle powers. A service outage can prevent reservations. Existing on-chain orders, refunds and claims remain independent. Long resales transfer exposure without cancelling the other side's collateral obligation.
+
+Run `python3 -B integration/quote_fork.py --chain 421614` and repeat with `--chain 46630` after publishing a signed surface. The program loads two successive sheets against one round and replays call and put reservations, purchases and resales on a loopback Anvil fork. It retains the testnet chain ID to verify the signature domain. It does not broadcast to either testnet. Unavailable historical state or a stale surface stops the rehearsal.
