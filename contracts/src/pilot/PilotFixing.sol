@@ -139,12 +139,15 @@ contract PilotFixing is IFixing {
         if (low >= current.id || _at(sequencer, low + 1).started <= reportTime) revert UnsafeSequencer();
     }
 
+    function _reported(uint80 round) internal view virtual {
+        _phase(_latest(feed).id, round);
+    }
+
     function priceAt(uint64 expiry, uint80 round) public view returns (uint128) {
         if (expiry != maturity || block.timestamp < expiry) revert BadTime();
         if (round <= openingRound || feed.decimals() != 8) revert BadData();
         _phase(round, openingRound);
-        uint80 last = _latest(feed).id;
-        _phase(last, round);
+        _reported(round);
         Report memory before_ = _at(feed, round - 1);
         Report memory at = _at(feed, round);
         if (
@@ -157,7 +160,7 @@ contract PilotFixing is IFixing {
     }
 
     /// @notice Read convenience. Settlement rechecks every supplied hint.
-    function locate(uint64 expiry) external view returns (uint80 round, uint128 price) {
+    function locate(uint64 expiry) external view virtual returns (uint80 round, uint128 price) {
         if (expiry != maturity || block.timestamp < expiry) revert BadTime();
         uint80 hi = _latest(feed).id;
         uint80 lo = openingRound;
@@ -166,6 +169,56 @@ contract PilotFixing is IFixing {
             uint80 mid = lo + (hi - lo) / 2;
             if (_at(feed, mid).updated < expiry) lo = mid + 1;
             else hi = mid;
+        }
+        return (lo, priceAt(expiry, lo));
+    }
+}
+
+interface IPhaseHistory {
+    function phaseAggregators(uint16 phase) external view returns (address);
+}
+
+/// @notice A new term names the BTC source at inception, not the proxy's
+/// current phase at the time the first keeper happens to arrive. The proxy
+/// is still the only conduit. No caller may substitute a phase or a price.
+contract BoundFixing is PilotFixing {
+    address public immutable origin;
+    bytes32 public immutable originCode;
+
+    constructor(uint64 t, IFeed btc, IFeed cash, IFeed wrapper, IFeed status)
+        PilotFixing(t, btc, cash, wrapper, status)
+    {
+        address source = _source();
+        if (source.code.length == 0) revert BadData();
+        origin = source;
+        originCode = source.codehash;
+    }
+
+    function _source() private view returns (address) {
+        return IPhaseHistory(address(feed)).phaseAggregators(uint16(openingRound >> 64));
+    }
+
+    function _reported(uint80) internal view override {
+        if (_source() != origin || origin.codehash != originCode) revert BadData();
+        // priceAt separately checks the opening phase, exact adjacent IDs,
+        // both timestamps, both answers, confirmation and sequencer history.
+    }
+
+    /// @dev A retired phase may not have a discoverable last ID. Treat holes
+    /// as upper bounds in this view only. No lookup result bypasses priceAt.
+    function locate(uint64 expiry) external view override returns (uint80 round, uint128 price) {
+        if (expiry != maturity || block.timestamp < expiry) revert BadTime();
+        uint80 lo = openingRound + 1;
+        uint80 hi = openingRound | uint80(type(uint64).max);
+        while (lo < hi) {
+            uint80 mid = lo + (hi - lo) / 2;
+            try feed.getRoundData(mid) returns (uint80 id, int256, uint256, uint256 t, uint80) {
+                if (id == mid && t != 0 && t < expiry) {
+                    lo = mid + 1;
+                    continue;
+                }
+            } catch {}
+            hi = mid;
         }
         return (lo, priceAt(expiry, lo));
     }

@@ -2,10 +2,17 @@
 import copy
 import unittest
 
-from pilot_check import BASE, TRANSITIONS, snapshot_headers, ensure_results, ensure_sizes, payments, phase_outcomes, keeper_window
+from pilot_check import BASE, TRANSITIONS, snapshot_headers, ensure_results, ensure_sizes, payments, phase_outcomes, keeper_window, late_recording
 
 
 class PilotReportTest(unittest.TestCase):
+    def test_late_recording_evidence_requires_both_exact_balances(self):
+        ok = "emit LateRecording(round: 18446744073710367183, price: 74696767260, buyer: 303233, writer: 74696767, unpaid: 0)"
+        self.assertEqual(late_recording(ok)["remainingUSDCAtoms"], 0)
+        for bad in ("", ok + ok, ok.replace("303233", "303234"), ok.replace("unpaid: 0", "unpaid: 1")):
+            with self.assertRaises(ValueError):
+                late_recording(bad)
+
     def test_snapshot_not_bound_to_chain_or_header_is_refused(self):
         headers = [{"number": hex(h), "hash": d} for h, d in BASE]
         snapshot_headers("0xa4b1", headers)

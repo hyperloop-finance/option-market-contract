@@ -4,13 +4,28 @@ pragma solidity 0.8.28;
 import {PinnedFork, IAsset} from "./ArbitrumAssets.t.sol";
 import {V3Manager} from "../test/V3Manager.sol";
 import {ArbitrumOne as A} from "../src/pilot/ArbitrumOne.sol";
-import {ArbitrumPilotBook} from "../src/pilot/ArbitrumPilotBook.sol";
+import {ArbitrumPilotBook, CappedBook} from "../src/pilot/ArbitrumPilotBook.sol";
 import {PilotControls, Limits, IntakeClosed} from "../src/pilot/PilotControls.sol";
-import {PilotFixing, BadData, BadTime} from "../src/pilot/PilotFixing.sol";
+import {PilotFixing, IFeed, BadData, BadTime} from "../src/pilot/PilotFixing.sol";
 import {OptionReserve} from "../src/exchange/OptionReserve.sol";
 import {OptionMath} from "../src/exchange/OptionMath.sol";
-import {IPool} from "../src/interfaces/IUniswapV3.sol";
+import {IPool, IPositionManager} from "../src/interfaces/IUniswapV3.sol";
+import {IToken} from "../src/interfaces/IToken.sol";
 import {Request, Series, Side, Policy} from "../src/exchange/BookTypes.sol";
+
+/// @dev Keep the old selection rule as a negative control on the same blocks.
+contract ControlBook is CappedBook {
+    constructor(uint64 expiry, Limits memory caps)
+        CappedBook(
+            IPositionManager(A.MANAGER),
+            IToken(A.WBTC),
+            IToken(A.USDC),
+            new PilotFixing(expiry, IFeed(A.BTC_USD), IFeed(A.USDC_USD), IFeed(A.WBTC_BTC), IFeed(A.SEQUENCER)),
+            msg.sender,
+            caps
+        )
+    {}
+}
 
 /// @dev A synthetic venue and one locally funded put. The chain's historical
 /// proxy, aggregator and sequencer storage is never carried across a fork roll.
@@ -20,7 +35,8 @@ contract ProxyPhaseTest is PinnedFork {
     address private constant BUYER = address(0xB0b);
     IAsset private constant CASH = IAsset(A.USDC);
     V3Manager private constant MANAGER = V3Manager(A.MANAGER);
-    ArbitrumPilotBook private book;
+    CappedBook private book;
+    bool private control;
     PilotFixing private index;
     OptionReserve private put;
     bytes32 private key;
@@ -28,6 +44,7 @@ contract ProxyPhaseTest is PinnedFork {
 
     event KeeperWindow(uint256 lastRejected, uint256 firstAccepted, uint80 round, uint128 buyer, uint128 writer);
     event PhaseOutcome(uint64 expiry, bool recorded, uint80 round, uint128 price, uint128 unpaid);
+    event LateRecording(uint80 round, uint128 price, uint128 buyer, uint128 writer, uint128 unpaid);
 
     // Read from a fresh EVM call. Solidity normally treats the environment
     // as fixed for the duration of a transaction. Arbitrum's NUMBER opcode
@@ -46,7 +63,9 @@ contract ProxyPhaseTest is PinnedFork {
     function _open(uint64 expiry) private {
         source(A.USDC, 0.5 ether, 150e6);
         // Small test limits for one issuance and a second unfilled bid.
-        book = new ArbitrumPilotBook(expiry, address(this), Limits(1000e6, 1000000, 100e6, 2));
+        Limits memory limits = Limits(1000e6, 1000000, 100e6, 2);
+        if (control) book = new ControlBook(expiry, limits);
+        else book = new ArbitrumPilotBook(expiry, address(this), limits);
         index = book.controls().index();
         require(book.controls().status() == PilotControls.Status.Open);
         (, int24 tick,,,,,) = IPool(A.POOL).slot0();
@@ -171,6 +190,7 @@ contract ProxyPhaseTest is PinnedFork {
     }
 
     function testBtcUpgradeBeforeFirstRecordingKeepsPrincipalLocked() external {
+        control = true;
         (uint80 round, uint128 price) = _april();
         _roll(453161771, 24893779, 1776359252);
         (uint80 latest,,,,) = index.feed().latestRoundData();
@@ -185,6 +205,22 @@ contract ProxyPhaseTest is PinnedFork {
         require(put.outstanding() == CASH.balanceOf(address(put)) && put.outstanding() == book.clearing().lockedQuote());
         // The hint was valid just before the switch but nothing was recorded.
         emit PhaseOutcome(APRIL, false, round, price, put.outstanding());
+    }
+
+    function testPinnedHistoryCanFirstRecordAfterTheSwitch() external {
+        (uint80 expected, uint128 value) = _april();
+        _roll(453161771, 24893779, 1776359252);
+        (uint80 latest,,,,) = index.feed().latestRoundData();
+        require(latest >> 64 == 2);
+        (bool recorded,,) = book.clearing().settlement().observation(APRIL);
+        require(!recorded && !put.fixedPrice() && put.outstanding() == 75e6);
+        (uint80 round, uint128 price) = index.locate(APRIL);
+        require(round == expected && price == value);
+        vm.prank(address(0xA11CE));
+        book.finalize(key, round);
+        _pay(price);
+        require(put.longReceived(BUYER) == 303233 && put.shortReceived(address(this)) == 74696767);
+        emit LateRecording(round, price, put.longReceived(BUYER), put.shortReceived(address(this)), put.outstanding());
     }
 
     function testCashUpgradeWithoutAdvanceSignalAllowsRefundAndBtcSettlement() external {

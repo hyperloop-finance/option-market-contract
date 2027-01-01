@@ -7,7 +7,7 @@ import {Request, Series, Side} from "../exchange/BookTypes.sol";
 import {IPositionManager, IFactory} from "../interfaces/IUniswapV3.sol";
 import {IToken} from "../interfaces/IToken.sol";
 import {ArbitrumOne as A} from "./ArbitrumOne.sol";
-import {PilotFixing, IFeed} from "./PilotFixing.sol";
+import {PilotFixing, BoundFixing, IFeed} from "./PilotFixing.sol";
 import {PilotControls, Limits, CapExceeded, BadPilot} from "./PilotControls.sol";
 
 abstract contract CappedBook is OptionBook {
@@ -61,6 +61,6 @@ contract ArbitrumPilotBook is CappedBook {
         ) {
             revert BadPilot();
         }
-        return new PilotFixing(expiry, IFeed(A.BTC_USD), IFeed(A.USDC_USD), IFeed(A.WBTC_BTC), IFeed(A.SEQUENCER));
+        return new BoundFixing(expiry, IFeed(A.BTC_USD), IFeed(A.USDC_USD), IFeed(A.WBTC_BTC), IFeed(A.SEQUENCER));
     }
 }

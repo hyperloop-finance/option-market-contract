@@ -20,7 +20,7 @@ from pilot_check import ROOT, BASE, TRANSITIONS, CHECKS, artifacts, identity, en
 PAPER = "whitepaper/Hyperloop - Term Liquidity Options - Research v1.pdf"
 README = """# Hyperloop Option Market · fork review
 
-**Fork only. Funds disabled.** Independent review has not been completed. Nothing in this package authorizes a release. The April BTC/USD transition leaves a synthetic 75 USDC reserve unpaid in one deliberately retained case.
+**Fork only. Funds disabled.** Independent review has not been completed. Nothing in this package authorizes a release. The April BTC/USD transition leaves a synthetic 75 USDC reserve unpaid in the previous-rule control. The new bound-source test pays both holders after the same switch.
 
 Start with [the audit brief](contracts/AUDIT.md), [the term specification](contracts/PILOT.md), [the exchange specification](contracts/EXCHANGE.md) and [the original put paper](whitepaper/Hyperloop%20-%20Term%20Liquidity%20Options%20-%20Research%20v1.pdf). The covered call is a separate rule in the code. No real limits or multisig have been selected.
 
@@ -169,9 +169,9 @@ def expected(revision, templates):
         mode="fork",
         intensity="deep",
         tool="forge Version: 1.7.1",
-        localCases=89,
+        localCases=95,
         upstreamCases=4,
-        forkCases=7,
+        forkCases=8,
         invariantCalls=393216,
         blocks=blocks(BASE),
         transitionBlocks=blocks(TRANSITIONS),
@@ -188,6 +188,7 @@ def expected(revision, templates):
             buyer=303233,
             writer=74696767,
         ),
+        lateRecording=dict(round="18446744073710367183", price=74696767260, buyer=303233, writer=74696767, remainingUSDCAtoms=0),
         phaseOutcomes=[
             case(1776326400, True, 18446744073710367183, 74696767260),
             case(1776326400, False, 18446744073710367183, 74696767260, 75000000),
@@ -292,7 +293,7 @@ def coverage(files, sources):
             text=True,
             timeout=900,
         )
-        ensure_results(output, CHECKS, 89)
+        ensure_results(output, CHECKS, 95)
         return parse_coverage((root / "contracts/local.lcov").read_text(), executable)
 
 

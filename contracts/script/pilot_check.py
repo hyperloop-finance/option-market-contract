@@ -38,9 +38,16 @@ FORK_CASES.extend([
     "testUnprivilegedRecordingAtEarliestConfirmedBlockProtectsBothHolders",
     "testBtcUpgradeAfterRecordingPreservesHolderClaims",
     "testBtcUpgradeBeforeFirstRecordingKeepsPrincipalLocked",
+    "testPinnedHistoryCanFirstRecordAfterTheSwitch",
     "testCashUpgradeWithoutAdvanceSignalAllowsRefundAndBtcSettlement",
 ])
 CHECKS = [
+    "testBoundHistoryAllowsLateFirstFixingAndStopsIntake",
+    "testRemappingTheOpeningPhaseInvalidatesTheHint",
+    "testReplacementRoundCanNeverSupplyTheStrikeOutcome",
+    "testAbsentOpeningBracketStillBlocksAfterRetirement",
+    "testRetirementPreservesUptimeAndConfirmationRequirements",
+    "testRetirementDoesNotMakeALateOrOutOfOrderReportValid",
     "testPendingReplacementStopsEveryNewRiskCheckWithoutChangingFixing",
     "testNoFirstRecordingAfterBtcProxyTransitionEvenWithOldReports",
     "testPendingUpgradeStopsEntryAndKeepsEscrowAndExistingClaimsAvailable",
@@ -116,8 +123,9 @@ def constructor_words(abi):
 
 def artifacts():
     out = {}
-    for name, words in (("ArbitrumPilotBook", 6), ("PilotControls", 6), ("PilotFixing", 5), ("PilotLens", 1)):
-        data = json.loads((ROOT / "out" / (name + ".sol") / (name + ".json")).read_text())
+    for name, words in (("ArbitrumPilotBook", 6), ("PilotControls", 6), ("PilotFixing", 5), ("BoundFixing", 5), ("PilotLens", 1)):
+        src = "PilotFixing" if name == "BoundFixing" else name
+        data = json.loads((ROOT / "out" / (src + ".sol") / (name + ".json")).read_text())
         if constructor_words(data["abi"]) != words:
             raise ValueError(f"Unexpected constructor width for {name}")
         code = bytes.fromhex(data["deployedBytecode"]["object"][2:])
@@ -161,6 +169,15 @@ def keeper_window(trace):
         raise ValueError("Unproven confirmation boundary or incorrect holder payments")
     return dict(lastRejected=453044904, firstAccepted=453044905, round="18446744073710367183",
                 buyer=303233, writer=74696767)
+
+
+def late_recording(trace):
+    clean = re.sub(r" \[[0-9.e+\-]+]", "", trace)
+    values = re.findall(r"emit LateRecording\(round: (\d+), price: (\d+), buyer: (\d+), writer: (\d+), unpaid: (\d+)\)", clean)
+    if values != [("18446744073710367183", "74696767260", "303233", "74696767", "0")]:
+        raise ValueError("Expected exact same outcome after BTC migration, with no unpaid balance")
+    return dict(round=values[0][0], price=int(values[0][1]), buyer=int(values[0][2]),
+                writer=int(values[0][3]), remainingUSDCAtoms=int(values[0][4]))
 
 
 def phase_outcomes(trace):
@@ -216,7 +233,7 @@ def main():
     command("forge", "fmt", "--check")
     command("forge", "fmt", "--check", "fork", "integration")
     result = command("forge", "test", "-vv", "--fuzz-seed", "0x958514", intensive=args.deep)
-    report["localCases"] = ensure_results(result, CHECKS, 89)
+    report["localCases"] = ensure_results(result, CHECKS, 95)
     if args.deep:
         matches = re.findall(r"\[PASS\] (invariant\w+)\(\) \(runs: 1024, calls: 131072, reverts: 0\)", result)
         if not {case for case in CHECKS if case.startswith("invariant")}.issubset(matches):
@@ -244,6 +261,7 @@ def main():
         report["forkCases"] = ensure_results(trace, FORK_CASES, len(FORK_CASES))
         report["payments"] = payments(trace)
         report["phaseOutcomes"] = phase_outcomes(trace)
+        report["lateRecording"] = late_recording(trace)
         report["keeperWindow"] = keeper_window(trace)
         report["transitionBlocks"] = [dict(number=n, hash=h) for n, h in TRANSITIONS]
         report["blocks"] = [dict(number=n, hash=h) for n, h in BASE]
