@@ -14,6 +14,7 @@ import time
 sys.dont_write_bytecode = True
 from exchange import FEED, ARBITRUM_ROUTER, ROBINHOOD_ROUTER, words, address, grid, relay_budget
 import testnet as tx
+from history import verified_hint
 
 ARB, RH = 421614, 46630
 SUBMIT = "submit(((uint64,uint64,bool),uint8,uint64,uint32,uint64,uint256,uint128,address),uint256[],uint8)"
@@ -125,7 +126,7 @@ def paid(chain, keys, rid, price):
 
 def validate_round():
     select(ARB)
-    rid, price = words(tx.read(source, "locate(uint64)", expiry))
+    rid, price = verified_hint(records[ARB], expiry)
     for idx in [rid - 1, rid]:
         actual, value, _, at, answered = words(tx.read(FEED, "getRoundData(uint80)", idx))
         tx.require(idx == actual and answered >= idx and 0 < value < 2**255, "Incomplete Chainlink round")

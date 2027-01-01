@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import testnet as tx
+from history import verified_hint
 from exchange import words
 
 ROOT = Path(".local")
@@ -305,7 +306,7 @@ def release(m, batch, retire=False):
 
 def observation(m, expiry):
     if m["chainId"] == 421614:
-        rid, p = words(tx.read(m["oracle"], "locate(uint64)", expiry))
+        rid, p = verified_hint(m, expiry)
     else:
         rid, p, message = words(tx.read(m["oracle"], "report(uint64)", expiry))
         check(

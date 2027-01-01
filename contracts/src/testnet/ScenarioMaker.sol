@@ -29,10 +29,61 @@ interface IDemoManager {
     function approve(address to, uint256 id) external;
 }
 
+/// @dev Only public faucet assets. No custody of a user wallet or approval.
+abstract contract FaucetLiquidity {
+    OptionBook public immutable book;
+    IDemoManager internal immutable manager;
+    IDemoToken internal immutable btc;
+    IDemoToken internal immutable usd;
+
+    constructor(OptionBook market) {
+        if (block.chainid != 31337 && block.chainid != 421614 && block.chainid != 46630) revert InvalidTerms();
+        book = market;
+        manager = IDemoManager(address(market.manager()));
+        btc = IDemoToken(market.underlying());
+        usd = IDemoToken(address(market.quote()));
+    }
+
+    function fund(IDemoToken token, uint128 need) internal {
+        for (uint256 i; i < 16 && token.balanceOf(address(this)) < need; ++i) {
+            token.faucet();
+        }
+        if (token.balanceOf(address(this)) < need) revert InvalidSource();
+    }
+
+    function position(Series memory s, uint32 lots) internal returns (uint256 id, uint128 perLot) {
+        IDemoToken asset = s.isCall ? btc : usd;
+        bool quoteFirst = address(usd) < address(btc);
+        bool first = quoteFirst != s.isCall;
+        int24 lower = quoteFirst ? (first ? int24(-66600) : int24(-67800)) : (first ? int24(67200) : int24(66000));
+        uint128 required = OptionMath.collateral(s, lots);
+        uint128 deposit = required + required / 100 + 100;
+        fund(asset, deposit);
+        require(asset.approve(address(manager), deposit));
+        uint128 units;
+        (id, units,,) = manager.mint(
+            IDemoManager.MintParams(
+                quoteFirst ? address(usd) : address(btc),
+                quoteFirst ? address(btc) : address(usd),
+                3000,
+                lower,
+                lower + 600,
+                first ? deposit : 0,
+                first ? 0 : deposit,
+                first ? deposit - 1 : 0,
+                first ? 0 : deposit - 1,
+                address(this),
+                block.timestamp
+            )
+        );
+        perLot = uint128((uint256(units) * OptionMath.collateral(s, 1) + deposit - 3) / (deposit - 2));
+    }
+}
+
 /// @dev Isolated testnet maker. No privileged access to the exchange, user funds or fixing.
 /// Every quoted lot must pass the same issuance checks as a wallet. No withdrawals.
 /// Only test tokens from public faucets are used. Never transfer assets to this address.
-contract ScenarioMaker {
+contract ScenarioMaker is FaucetLiquidity {
     struct Level {
         uint64 strike;
         bool isCall;
@@ -40,20 +91,11 @@ contract ScenarioMaker {
         uint64 ask;
         uint32 lots;
     }
-    OptionBook public immutable book;
     address public immutable operator;
-    IDemoManager private immutable manager;
-    IDemoToken private immutable btc;
-    IDemoToken private immutable usd;
     mapping(bytes32 => bool) public seeded;
 
-    constructor(OptionBook market) {
-        if (block.chainid != 31337 && block.chainid != 421614 && block.chainid != 46630) revert InvalidTerms();
+    constructor(OptionBook market) FaucetLiquidity(market) {
         operator = msg.sender;
-        book = market;
-        manager = IDemoManager(address(market.manager()));
-        btc = IDemoToken(market.underlying());
-        usd = IDemoToken(address(market.quote()));
     }
 
     function seed(uint64 expiry, Level[] calldata levels) external {
@@ -83,40 +125,5 @@ contract ScenarioMaker {
     function cancel(uint256[] calldata ids) external {
         if (msg.sender != operator) revert NotAuthorized();
         book.cancel(ids);
-    }
-
-    function fund(IDemoToken token, uint128 need) private {
-        for (uint256 i; i < 16 && token.balanceOf(address(this)) < need; ++i) {
-            token.faucet();
-        }
-        if (token.balanceOf(address(this)) < need) revert InvalidSource();
-    }
-
-    function position(Series memory s, uint32 lots) private returns (uint256 id, uint128 perLot) {
-        IDemoToken asset = s.isCall ? btc : usd;
-        bool quoteFirst = address(usd) < address(btc);
-        bool first = quoteFirst != s.isCall;
-        int24 lower = quoteFirst ? (first ? int24(-66600) : int24(-67800)) : (first ? int24(67200) : int24(66000));
-        uint128 required = OptionMath.collateral(s, lots);
-        uint128 deposit = required + required / 100 + 100;
-        fund(asset, deposit);
-        require(asset.approve(address(manager), deposit));
-        uint128 units;
-        (id, units,,) = manager.mint(
-            IDemoManager.MintParams(
-                quoteFirst ? address(usd) : address(btc),
-                quoteFirst ? address(btc) : address(usd),
-                3000,
-                lower,
-                lower + 600,
-                first ? deposit : 0,
-                first ? 0 : deposit,
-                first ? deposit - 1 : 0,
-                first ? 0 : deposit - 1,
-                address(this),
-                block.timestamp
-            )
-        );
-        perLot = uint128((uint256(units) * OptionMath.collateral(s, 1) + deposit - 3) / (deposit - 2));
     }
 }

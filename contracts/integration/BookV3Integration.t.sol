@@ -10,6 +10,12 @@ import {OptionBook} from "../src/exchange/OptionBook.sol";
 import {OptionReserve} from "../src/exchange/OptionReserve.sol";
 import {OptionMath} from "../src/exchange/OptionMath.sol";
 import {Request, Series, Policy, Side} from "../src/exchange/BookTypes.sol";
+import {MakerQuote, QuoteMaker} from "../src/testnet/QuoteMaker.sol";
+
+interface QuoteVM {
+    function addr(uint256 key) external returns (address);
+    function sign(uint256 key, bytes32 hash) external returns (uint8, bytes32, bytes32);
+}
 
 contract BookV3Integration {
     TestRunner constant vm = TestRunner(address(uint160(uint256(keccak256("hevm cheat code")))));
@@ -35,7 +41,51 @@ contract BookV3Integration {
         exercise(address(0x1100));
     }
 
-    function exercise(address btc) private {
+    function testMakerQuoteFirst() external {
+        exerciseMaker(address(type(uint160).max));
+    }
+
+    function testMakerBaseFirst() external {
+        exerciseMaker(address(0x1100));
+    }
+
+    function exerciseMaker(address btc) private {
+        setupPool(btc);
+        QuoteVM signer = QuoteVM(address(vm));
+        QuoteMaker maker = new QuoteMaker(book, signer.addr(12345));
+        for (uint256 i; i < 2; i++) {
+            MakerQuote memory q = MakerQuote(
+                expiry,
+                80_000e6,
+                i == 0,
+                900e6,
+                1100e6,
+                10,
+                1,
+                80_000e6,
+                uint64(block.timestamp - 1),
+                uint64(block.timestamp),
+                uint64(block.timestamp + 120)
+            );
+            (uint8 v, bytes32 r, bytes32 s) = signer.sign(12345, maker.digest(q));
+            vm.prank(buyer);
+            uint256 id = maker.reserve(q, true, 10, abi.encodePacked(r, s, v));
+            uint256 nft = book.order(id).request.tokenId;
+            require(book.executable(id) && book.inspect(nft, q.isCall).owner == address(maker));
+            uint256[] memory ids = new uint256[](1);
+            ids[0] = id;
+            Request memory take =
+                Request(Series(expiry, q.strike, q.isCall), Side.Bid, q.ask, 10, q.deadline, 0, 0, address(maker));
+            vm.prank(buyer);
+            (, uint32 filled) = book.submit(take, ids, Policy.FillOrKill);
+            require(filled == 10 && book.order(id).remaining == 0 && book.escrowed() == 0);
+            maker.sweep();
+            require(manager.getApproved(nft) == address(0) && manager.ownerOf(nft) == address(maker));
+        }
+        require(book.clearing().lockedBase() == 1e6 && book.clearing().lockedQuote() == 800e6);
+    }
+
+    function setupPool(address btc) private returns (address a, address b) {
         vm.warp(1_800_000_000);
         expiry = uint64(block.timestamp) + 86400;
         vm.etch(btc, address(new TestCoin(8)).code);
@@ -53,7 +103,7 @@ contract BookV3Integration {
         );
         book = new OptionBook(manager, IToken(btc), IToken(address(quote)), IFixing(address(source)));
         bool quoteFirst = address(quote) < btc;
-        (address a, address b) = quoteFirst ? (address(quote), btc) : (btc, address(quote));
+        (a, b) = quoteFirst ? (address(quote), btc) : (btc, address(quote));
         manager.createAndInitializePoolIfNecessary(
             a, b, 3000, quoteFirst ? uint160(2801138548739306995936596911) : uint160(2240910838991445596749277529098)
         );
@@ -64,6 +114,10 @@ contract BookV3Integration {
             vm.prank(who);
             quote.approve(address(book), type(uint256).max);
         }
+    }
+
+    function exercise(address btc) private {
+        (address a, address b) = setupPool(btc);
         OptionReserve call_ = deal(a, b, true);
         OptionReserve put = deal(a, b, false);
         require(book.clearing().lockedBase() == 1e6 && book.clearing().lockedQuote() == 800e6);
