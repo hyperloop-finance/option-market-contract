@@ -16,7 +16,7 @@ The V2 books and vaults keep their original addresses. The RFQ maker is a separa
 
 On 31 December 2026 (UTC) the test operator released 44 expired demo orders on each Chainlink book, including 22 bids per network. The books returned a combined 500.031 tUSDC to the original test makers. After the signed quotes were verified on 1 January 2027 (UTC), the operator retired the 88 remaining fixed demo orders per network. These cancellations left issued positions and their reserves intact.
 
-- **Options.** Dotted bids and asks are indicative. Review and reserve a price, then submit a separately confirmed fill against the private order. The price model updates with spot, term and inventory. Orders are public on-chain, but only the named counterparty can fill the reservation. RFQs can expire and capacity can run out.
+- **Options.** Dotted bids and asks are indicative. Review and reserve a price, then submit a separately confirmed fill against the private order. The price model updates with spot, term and inventory. Orders are public on-chain, but only the named counterparty can fill the reservation. Reserving one side uses that signed pair for the wallet. Wait for a fresh quote before trading again. RFQs can expire and capacity can run out.
 - **[Portfolio](https://app.hyperloop-fi.xyz/option/portfolio).** Release expired orders, inspect settlement, claim, view expiry scenarios or roll an available long. Each roll is two independent transactions. Buying the same contract against a writer position keeps the original reserve locked.
 - **[Uniswap V3 LPs](https://app.hyperloop-fi.xyz/option/liquidity).** Mint or inspect an NFT, compare premium with assumed forgone fees and write puts or covered calls. Withdraw unlisted remaining liquidity, collect tokens owed to the NFT or revoke approvals. A settled amount can be reused only through a new wallet transaction.
 - **[Faucet](https://app.hyperloop-fi.xyz/option/faucet).** Test assets only. Use native test ETH for gas.
@@ -95,7 +95,7 @@ The market deploys a shared settlement contract and creates an immutable vault f
 | --- | --- | --- |
 | [`contracts/`](contracts/) | Public · this repository | [Same revision as this checkout](contracts/README.md) |
 | `backend/` | Private | [`370ecb7e0504a5f37fdefdcf74bbe5548c1a17c4`](https://github.com/hyperloop-finance/option-market-backend/commit/370ecb7e0504a5f37fdefdcf74bbe5548c1a17c4) |
-| `frontend/` | Private | [`c25a0761482090ef1626938203449872bf2b12e2`](https://github.com/hyperloop-finance/option-market-frontend/commit/c25a0761482090ef1626938203449872bf2b12e2) |
+| `frontend/` | Private | [`b279b4dc9e0587bb9615cb1af46a65ccd42b5ea0`](https://github.com/hyperloop-finance/option-market-frontend/commit/b279b4dc9e0587bb9615cb1af46a65ccd42b5ea0) |
 
 The frontend and backend are independent private checkouts. This repository includes the contracts and research. Access to both private repositories is required for the full app. From a fresh clone of this repository with Foundry 1.7.1, Java 21, Node 22+, pnpm 9.14.4, npm, curl and Python 3 installed, run the following commands.
 
@@ -103,7 +103,7 @@ The frontend and backend are independent private checkouts. This repository incl
 git clone https://github.com/hyperloop-finance/option-market-backend.git backend
 git -C backend checkout --detach 370ecb7e0504a5f37fdefdcf74bbe5548c1a17c4
 git clone https://github.com/hyperloop-finance/option-market-frontend.git frontend
-git -C frontend checkout --detach c25a0761482090ef1626938203449872bf2b12e2
+git -C frontend checkout --detach b279b4dc9e0587bb9615cb1af46a65ccd42b5ea0
 ./backend/ops/local.sh
 ```
 
